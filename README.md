@@ -1,16 +1,16 @@
-# 🐍 Snake Game
+# 🕹️ Retro Arcade Collection
 
-A classic Snake game built with Python and Pygame. Eat the food, grow your snake, and don't hit the walls or yourself!
+A collection of three classic arcade games built with Python and Pygame. Launch from a single menu with a consistent retro art style across all games.
 
 ---
 
-## 🎮 Controls
+## 🎮 Games
 
-| Key | Action |
-|-----|--------|
-| ↑ ↓ ← → | Move the snake |
-| R | Restart after game over |
-| Q | Quit the game |
+| Game | Description |
+|------|-------------|
+| 🐍 Snake | Eat food, grow your snake, don't hit the walls or yourself |
+| 🏓 Pong | Two-player paddle battle — first to 7 wins |
+| 🧱 Breakout | Smash all the bricks with a bouncing ball |
 
 ---
 
@@ -19,8 +19,8 @@ A classic Snake game built with Python and Pygame. Eat the food, grow your snake
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/snake-game.git
-cd snake-game
+git clone https://github.com/YOUR_USERNAME/retro-arcade.git
+cd retro-arcade
 ```
 
 ### 2. Install dependencies
@@ -29,10 +29,60 @@ cd snake-game
 python -m pip install -r requirements.txt
 ```
 
-### 3. Run the game
+### 3. Run the arcade
 
 ```bash
-python snake.py
+python main.py
+```
+
+---
+
+## 🎯 Controls
+
+### Main Menu
+| Key | Action |
+|-----|--------|
+| ↑ / ↓ | Select game |
+| Enter | Launch game |
+| ESC | Quit |
+
+### Snake
+| Key | Action |
+|-----|--------|
+| Arrow keys | Move snake |
+| R | Restart |
+| Q / ESC | Back to menu |
+
+### Pong
+| Key | Action |
+|-----|--------|
+| W / S | Player 1 (left paddle) |
+| ↑ / ↓ | Player 2 (right paddle) |
+| R | Restart |
+| Q / ESC | Back to menu |
+
+### Breakout
+| Key | Action |
+|-----|--------|
+| ← / → | Move paddle |
+| Space | Launch ball |
+| R | Restart |
+| Q / ESC | Back to menu |
+
+---
+
+## 🗂️ Project Structure
+
+```
+retro-arcade/
+├── main.py           # Main menu and entry point
+├── snake.py          # Snake game
+├── pong.py           # Pong game
+├── breakout.py       # Breakout game
+├── constants.py      # Shared colours, sizes, settings
+├── requirements.txt  # Python dependencies
+├── .gitignore
+└── README.md
 ```
 
 ---
@@ -41,18 +91,6 @@ python snake.py
 
 - [Python 3](https://python.org)
 - [Pygame](https://pygame.org)
-
----
-
-## 🗂️ Project Structure
-
-```
-snake-game/
-├── snake.py          # All game code
-├── requirements.txt  # Python dependencies
-├── .gitignore        # Files excluded from Git
-└── README.md         # You're reading this!
-```
 
 ---
 

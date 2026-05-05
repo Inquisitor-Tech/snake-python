@@ -1,272 +1,231 @@
 """
-Snake Game
-----------
-A classic Snake game built with Python and Pygame.
-Use arrow keys to move. Eat food to grow. Don't hit the walls or yourself!
+snake.py
+--------
+Classic Snake game module for the Retro Arcade Collection.
+Arrow keys to move. Eat food to grow. Don't hit walls or yourself!
 """
 
 import pygame
 import random
-import sys
+from constants import *
+from sound_manager import play_sound
+from high_scores import update_high_score, get_high_score
+from particles import init_particles, emit_food_eaten, emit_game_over, update_particles, draw_particles, clear_particles
 
-# ── Constants ────────────────────────────────────────────────────────────────
+# Grid dimensions based on window size
+GRID_COLS = WINDOW_WIDTH  // CELL_SIZE
+GRID_ROWS = WINDOW_HEIGHT // CELL_SIZE
+BASE_SNAKE_FPS = 10   # Base speed for Snake game
 
-WINDOW_WIDTH  = 600
-WINDOW_HEIGHT = 600
-CELL_SIZE     = 20          # Size of each grid square in pixels
-GRID_COLS     = WINDOW_WIDTH  // CELL_SIZE   # 30 columns
-GRID_ROWS     = WINDOW_HEIGHT // CELL_SIZE   # 30 rows
-FPS           = 10          # Frames per second — controls game speed
+# Difficulty levels
+DIFFICULTY_LEVELS = {
+    "easy": {"speed_increment": 0, "max_fps": 8},
+    "normal": {"speed_increment": 0.5, "max_fps": 15},
+    "hard": {"speed_increment": 1.0, "max_fps": 20}
+}
 
-# Colours (R, G, B)
-BLACK       = (  0,   0,   0)
-WHITE       = (255, 255, 255)
-GREEN       = ( 50, 200,  50)   # Snake body
-DARK_GREEN  = ( 20, 140,  20)   # Snake head
-RED         = (220,  50,  50)   # Food
-GREY        = ( 40,  40,  40)   # Background
-DARK_GREY   = ( 60,  60,  60)   # Grid lines
-
-# Directions — stored as (column change, row change)
+# Direction vectors (col change, row change)
 UP    = ( 0, -1)
 DOWN  = ( 0,  1)
 LEFT  = (-1,  0)
 RIGHT = ( 1,  0)
 
-# ── Snake class ───────────────────────────────────────────────────────────────
 
 class Snake:
     def __init__(self):
-        """Create a snake starting in the middle of the grid, moving right."""
         self.reset()
 
     def reset(self):
-        """Reset the snake to its starting state."""
-        start_col = GRID_COLS // 2
-        start_row = GRID_ROWS // 2
-        # The snake starts as 3 cells long
-        self.body = [
-            (start_col,     start_row),   # Head
-            (start_col - 1, start_row),   # Middle
-            (start_col - 2, start_row),   # Tail
-        ]
+        cx, cy = GRID_COLS // 2, GRID_ROWS // 2
+        self.body = [(cx, cy), (cx - 1, cy), (cx - 2, cy)]
         self.direction = RIGHT
-        self.grow_next_turn = False       # Flag: should we grow on the next move?
+        self.grow_next = False
 
-    def change_direction(self, new_direction):
-        """
-        Change direction — but prevent the snake from reversing into itself.
-        e.g. if moving RIGHT, ignore a LEFT input.
-        """
-        opposite = {
-            UP: DOWN, DOWN: UP,
-            LEFT: RIGHT, RIGHT: LEFT
-        }
-        if new_direction != opposite[self.direction]:
-            self.direction = new_direction
+    def change_direction(self, new_dir):
+        opposite = {UP: DOWN, DOWN: UP, LEFT: RIGHT, RIGHT: LEFT}
+        if new_dir != opposite[self.direction]:
+            self.direction = new_dir
 
     def move(self):
-        """
-        Move the snake one cell in the current direction.
-        Returns the new head position.
-        """
-        head_col, head_row = self.body[0]
         dc, dr = self.direction
-        new_head = (head_col + dc, head_row + dr)
-
-        # Add new head at the front
-        self.body.insert(0, new_head)
-
-        # Remove the tail UNLESS the snake should grow this turn
-        if self.grow_next_turn:
-            self.grow_next_turn = False
+        hc, hr = self.body[0]
+        self.body.insert(0, (hc + dc, hr + dr))
+        if self.grow_next:
+            self.grow_next = False
         else:
             self.body.pop()
 
-        return new_head
-
     def grow(self):
-        """Tell the snake to grow on its next move."""
-        self.grow_next_turn = True
+        self.grow_next = True
 
-    def check_collision(self):
-        """
-        Return True if the snake has collided with:
-        - A wall (gone off screen)
-        - Itself
-        """
-        head_col, head_row = self.body[0]
-
-        # Wall collision
-        if not (0 <= head_col < GRID_COLS and 0 <= head_row < GRID_ROWS):
+    def collided(self):
+        hc, hr = self.body[0]
+        if not (0 <= hc < GRID_COLS and 0 <= hr < GRID_ROWS):
             return True
-
-        # Self collision — head is in the rest of the body
-        if self.body[0] in self.body[1:]:
-            return True
-
-        return False
+        return self.body[0] in self.body[1:]
 
     def draw(self, surface):
-        """Draw every cell of the snake onto the surface."""
-        for i, (col, row) in enumerate(self.body):
-            x = col * CELL_SIZE
-            y = row * CELL_SIZE
-            rect = pygame.Rect(x + 1, y + 1, CELL_SIZE - 2, CELL_SIZE - 2)
+        for i, (c, r) in enumerate(self.body):
+            rect = pygame.Rect(c * CELL_SIZE + 1, r * CELL_SIZE + 1,
+                               CELL_SIZE - 2, CELL_SIZE - 2)
+            pygame.draw.rect(surface, DARK_GREEN if i == 0 else GREEN, rect, border_radius=4)
 
-            # Draw the head in a darker green so it stands out
-            colour = DARK_GREEN if i == 0 else GREEN
-            pygame.draw.rect(surface, colour, rect, border_radius=4)
-
-
-# ── Food class ────────────────────────────────────────────────────────────────
 
 class Food:
     def __init__(self, snake_body):
-        """Spawn food in a random cell that the snake isn't occupying."""
-        self.position = self.random_position(snake_body)
+        self.pos = self._random(snake_body)
 
-    def random_position(self, snake_body):
-        """Keep picking a random cell until we find one not occupied by the snake."""
+    def _random(self, snake_body):
         while True:
-            col = random.randint(0, GRID_COLS - 1)
-            row = random.randint(0, GRID_ROWS - 1)
-            if (col, row) not in snake_body:
-                return (col, row)
+            p = (random.randint(0, GRID_COLS - 1), random.randint(0, GRID_ROWS - 1))
+            if p not in snake_body:
+                return p
 
     def respawn(self, snake_body):
-        """Move food to a new random position after it's been eaten."""
-        self.position = self.random_position(snake_body)
+        self.pos = self._random(snake_body)
 
     def draw(self, surface):
-        """Draw the food as a red square."""
-        col, row = self.position
-        x = col * CELL_SIZE
-        y = row * CELL_SIZE
-        rect = pygame.Rect(x + 2, y + 2, CELL_SIZE - 4, CELL_SIZE - 4)
+        c, r = self.pos
+        rect = pygame.Rect(c * CELL_SIZE + 2, r * CELL_SIZE + 2,
+                           CELL_SIZE - 4, CELL_SIZE - 4)
         pygame.draw.rect(surface, RED, rect, border_radius=6)
 
 
-# ── Drawing helpers ───────────────────────────────────────────────────────────
-
 def draw_grid(surface):
-    """Draw a subtle grid so the cells are visible."""
-    for col in range(GRID_COLS):
-        for row in range(GRID_ROWS):
-            rect = pygame.Rect(col * CELL_SIZE, row * CELL_SIZE, CELL_SIZE, CELL_SIZE)
-            pygame.draw.rect(surface, DARK_GREY, rect, 1)
+    for c in range(GRID_COLS):
+        for r in range(GRID_ROWS):
+            pygame.draw.rect(surface, DARK_GREY,
+                             pygame.Rect(c * CELL_SIZE, r * CELL_SIZE, CELL_SIZE, CELL_SIZE), 1)
 
 
-def draw_score(surface, font, score):
-    """Render the score in the top-left corner."""
-    text = font.render(f"Score: {score}", True, WHITE)
-    surface.blit(text, (10, 10))
+def run(screen, clock):
+    """
+    Run the Snake game. Returns when the player quits back to the menu.
+    """
+    font     = pygame.font.SysFont(FONT_NAME, 22)
+    big_font = pygame.font.SysFont(FONT_NAME, 52, bold=True)
+    
+    # Initialize particle system
+    init_particles()
 
-
-def draw_game_over(surface, font, big_font, score):
-    """Draw a semi-transparent overlay with the Game Over message."""
-    # Dark overlay
-    overlay = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
-    overlay.fill((0, 0, 0, 160))
-    surface.blit(overlay, (0, 0))
-
-    # "GAME OVER" heading
-    title = big_font.render("GAME OVER", True, RED)
-    title_rect = title.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2 - 50))
-    surface.blit(title, title_rect)
-
-    # Final score
-    score_text = font.render(f"Final Score: {score}", True, WHITE)
-    score_rect = score_text.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2 + 10))
-    surface.blit(score_text, score_rect)
-
-    # Restart prompt
-    restart_text = font.render("Press R to restart  |  Press Q to quit", True, DARK_GREEN)
-    restart_rect = restart_text.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2 + 55))
-    surface.blit(restart_text, restart_rect)
-
-
-# ── Main game loop ────────────────────────────────────────────────────────────
-
-def main():
-    pygame.init()
-
-    # Create the window
-    screen = pygame.display.set_mode((WINDOW_WIDTH, WINDOW_HEIGHT))
-    pygame.display.set_caption("🐍 Snake")
-
-    clock = pygame.time.Clock()
-
-    # Fonts
-    font     = pygame.font.SysFont("consolas", 22)
-    big_font = pygame.font.SysFont("consolas", 52, bold=True)
-
-    # Create game objects
-    snake = Snake()
-    food  = Food(snake.body)
-    score = 0
+    snake     = Snake()
+    food      = Food(snake.body)
+    score     = 0
     game_over = False
+    paused    = False
+    high_score = get_high_score("snake")
+    difficulty = "normal"  # Default difficulty
+    
+    # Calculate current snake speed based on score and difficulty
+    def get_snake_fps(score, difficulty):
+        base_fps = BASE_SNAKE_FPS
+        speed_increase = min(score * DIFFICULTY_LEVELS[difficulty]["speed_increment"], 
+                           DIFFICULTY_LEVELS[difficulty]["max_fps"] - base_fps)
+        return int(base_fps + speed_increase)
 
-    # ── Event / game loop ──────────────────────────────────────────────────────
+    # Snake moves at calculated FPS, not the main FPS
+    move_timer    = 0
+    snake_fps     = get_snake_fps(score, difficulty)
+    move_interval = 1000 // snake_fps  # milliseconds between moves
+
     while True:
+        dt = clock.tick(FPS)  # dt = milliseconds since last frame
 
-        # 1. Handle events (keyboard input, window close)
+        # ── Events ────────────────────────────────────────────────────────────
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
-                pygame.quit()
-                sys.exit()
-
+                return "quit"
             if event.type == pygame.KEYDOWN:
-                if not game_over:
-                    # Arrow keys change direction
-                    if event.key == pygame.K_UP:
-                        snake.change_direction(UP)
-                    elif event.key == pygame.K_DOWN:
-                        snake.change_direction(DOWN)
-                    elif event.key == pygame.K_LEFT:
-                        snake.change_direction(LEFT)
-                    elif event.key == pygame.K_RIGHT:
-                        snake.change_direction(RIGHT)
+                if event.key == pygame.K_ESCAPE:
+                    return "menu"
+                if event.key == pygame.K_p and not game_over:
+                    paused = not paused
+                # Difficulty selection (only when game is over or at start)
+                if game_over or score == 0:
+                    if event.key == pygame.K_1:
+                        difficulty = "easy"
+                    elif event.key == pygame.K_2:
+                        difficulty = "normal"
+                    elif event.key == pygame.K_3:
+                        difficulty = "hard"
+                if not game_over and not paused:
+                    if event.key == pygame.K_UP:    snake.change_direction(UP)
+                    if event.key == pygame.K_DOWN:  snake.change_direction(DOWN)
+                    if event.key == pygame.K_LEFT:  snake.change_direction(LEFT)
+                    if event.key == pygame.K_RIGHT: snake.change_direction(RIGHT)
                 else:
-                    # Game over controls
                     if event.key == pygame.K_r:
-                        # Restart — reset everything
-                        snake.reset()
-                        food = Food(snake.body)
-                        score = 0
-                        game_over = False
-                    elif event.key == pygame.K_q:
-                        pygame.quit()
-                        sys.exit()
+                        snake.reset(); food = Food(snake.body); score = 0; game_over = False; paused = False
+                        clear_particles()  # Clear particle effects
+                        snake_fps = get_snake_fps(score, difficulty)
+                        move_interval = 1000 // snake_fps
+                    if event.key == pygame.K_q:
+                        return "menu"
 
-        # 2. Update game state (only if game is still running)
-        if not game_over:
-            snake.move()
+        # ── Update ────────────────────────────────────────────────────────────
+        update_particles(dt)  # Update particle effects
+        if not game_over and not paused:
+            move_timer += dt
+            if move_timer >= move_interval:
+                move_timer = 0
+                snake.move()
+                if snake.body[0] == food.pos:
+                    score += 1
+                    snake.grow()
+                    # Emit particle effect at food position
+                    food_x = food.pos[0] * CELL_SIZE + CELL_SIZE // 2
+                    food_y = food.pos[1] * CELL_SIZE + CELL_SIZE // 2
+                    emit_food_eaten(food_x, food_y)
+                    food.respawn(snake.body)
+                    play_sound('eat')
+                    # Update speed based on new score
+                    snake_fps = get_snake_fps(score, difficulty)
+                    move_interval = 1000 // snake_fps
+                if snake.collided():
+                    game_over = True
+                    play_sound('game_over')
+                    # Emit game over particle effect at snake head
+                    head_x = snake.body[0][0] * CELL_SIZE + CELL_SIZE // 2
+                    head_y = snake.body[0][1] * CELL_SIZE + CELL_SIZE // 2
+                    emit_game_over(head_x, head_y)
+                    # Update high score
+                    is_new_high = update_high_score("snake", score)
+                    if is_new_high:
+                        high_score = score
 
-            # Check if the snake ate the food
-            if snake.body[0] == food.position:
-                score += 1
-                snake.grow()
-                food.respawn(snake.body)
+        # ── Draw ──────────────────────────────────────────────────────────────
+        screen.fill(GREY)
+        draw_grid(screen)
+        food.draw(screen)
+        snake.draw(screen)
+        draw_particles(screen)  # Draw particle effects
+        
+        screen.blit(font.render(f"Score: {score}", True, WHITE), (10, 10))
+        screen.blit(font.render(f"High: {high_score}", True, DARK_GREY), (10, 35))
+        screen.blit(font.render(f"Difficulty: {difficulty.title()}", True, DARK_GREY), (10, 60))
+        screen.blit(font.render(f"Speed: {snake_fps} FPS", True, DARK_GREY), (10, 85))
+        screen.blit(font.render("P — Pause", True, DARK_GREY), (WINDOW_WIDTH - 100, 10))
+        screen.blit(font.render("ESC — Menu", True, DARK_GREY), (WINDOW_WIDTH - 100, 30))
 
-            # Check for collisions
-            if snake.check_collision():
-                game_over = True
+        if paused:
+            overlay = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+            overlay.fill((0, 0, 0, 120))
+            screen.blit(overlay, (0, 0))
+            for text, colour, y in [
+                (big_font.render("PAUSED", True, YELLOW), YELLOW, WINDOW_HEIGHT // 2 - 30),
+                (font.render("P — Resume   ESC — Menu", True, WHITE), WHITE, WINDOW_HEIGHT // 2 + 20),
+            ]:
+                screen.blit(text, text.get_rect(center=(WINDOW_WIDTH // 2, y)))
+        elif game_over:
+            overlay = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT), pygame.SRCALPHA)
+            overlay.fill((0, 0, 0, 160))
+            screen.blit(overlay, (0, 0))
+            for text, colour, y in [
+                (big_font.render("GAME OVER", True, RED),   RED,   WINDOW_HEIGHT // 2 - 90),
+                (font.render(f"Score: {score}", True, WHITE), WHITE, WINDOW_HEIGHT // 2 - 40),
+                (font.render(f"Difficulty: {difficulty.title()}", True, DARK_GREY), DARK_GREY, WINDOW_HEIGHT // 2 - 10),
+                (font.render("1/2/3 — Difficulty   R — Restart   Q — Menu", True, DARK_GREEN), DARK_GREEN, WINDOW_HEIGHT // 2 + 25),
+            ]:
+                screen.blit(text, text.get_rect(center=(WINDOW_WIDTH // 2, y)))
 
-        # 3. Draw everything
-        screen.fill(GREY)           # Background
-        draw_grid(screen)           # Grid lines
-        food.draw(screen)           # Food
-        snake.draw(screen)          # Snake
-        draw_score(screen, font, score)  # Score
-
-        if game_over:
-            draw_game_over(screen, font, big_font, score)
-
-        # 4. Push the frame to the screen
         pygame.display.flip()
-        clock.tick(FPS)
-
-
-if __name__ == "__main__":
-    main()
